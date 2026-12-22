@@ -13,8 +13,8 @@ const REQUIRED_ROOT_FILES = [
     'plugin/memex/main.js.map',
     'plugin/memex/manifest.json',
     'plugin/memex/styles.css',
-    'source-snapshot/app/src/entries/obsidian/main.tsx',
-    'source-snapshot/app/src/features/obsidian/result-card-format.ts',
+    'source-snapshot/client/touchpoints/obsidian/main.tsx',
+    'source-snapshot/client/src/features/obsidian/result-card-format.ts',
 ]
 
 const REQUIRED_PUBLIC_ENVS = [

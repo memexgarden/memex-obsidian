@@ -22,7 +22,7 @@ function resolveMonorepoRoot() {
 
 async function exportReleaseArtifacts() {
     const monorepoRoot = resolveMonorepoRoot()
-    const releaseSourceDir = path.join(monorepoRoot, 'app/dist/obsidian')
+    const releaseSourceDir = path.join(monorepoRoot, 'dist/client/obsidian')
     const rootManifestPath = path.join(repoRoot, 'manifest.json')
     const rootManifest = JSON.parse(await readFile(rootManifestPath, 'utf8'))
     const outDir = path.join(repoRoot, 'dist', 'release', rootManifest.version)
