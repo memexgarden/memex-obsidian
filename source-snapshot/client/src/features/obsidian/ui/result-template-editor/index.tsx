@@ -1,682 +1,314 @@
-import { ButtonComponent } from '@memex/common/features/button-component'
-import { Radio } from '@memex/common/features/ui-components/radio'
-import { TextArea } from '@memex/common/features/ui-components/text-area'
-import { TextField } from '@memex/common/features/ui-components/text-field'
-import { useLogic } from '@memex/common/features/ui-logic/hook'
-import React from 'react'
-import styled from 'styled-components'
+import { ScrollArea } from "@/features/core/ui/coss/scroll-area";
+import { useSyncExternalStore } from "react";
+import { useUICapabilities } from "@/ui-scripts/ui-capabilities";
+import { Radio, RadioGroup } from "@/features/core/ui/coss/radio-group";
+import { cn } from "@/features/core/ui/coss/lib/utils";
+
+import { Button as ButtonComponent } from "@/features/core/ui/coss/button";
+import { Card } from "@/features/core/ui/coss/card";
+import { Empty as EmptyState } from "@/features/core/ui/coss/empty";
+import { Input as TextField } from "@/features/core/ui/coss/input";
+import { Textarea as TextArea } from "@/features/core/ui/coss/textarea";
+
+import { useLogic } from "@/features/core/logic/use-logic";
+
 import {
-    OBSIDIAN_IMPORT_CONTENT_TYPE_DEFINITIONS,
-    OBSIDIAN_IMPORT_CONTENT_TYPE_DEFINITION_BY_TYPE,
-    type ObsidianImportContentType,
-    type TemplatePlaceholderDefinition,
-} from '~/entries/obsidian/pull-import-definitions'
+  OBSIDIAN_IMPORT_CONTENT_TYPE_DEFINITIONS,
+  OBSIDIAN_IMPORT_CONTENT_TYPE_DEFINITION_BY_TYPE,
+  type ObsidianImportContentType,
+} from "../../../../../touchpoints/obsidian/pull-import-definitions";
 import type {
-    ResultTemplateMetadata,
-    ResultTemplateSettings,
-} from '@memex/common/features/result-templates'
-import { ResultTemplateEditorLogic } from './logic'
+  ResultTemplateMetadata,
+  ResultTemplateSettings,
+} from "@app/common/features/result-templates";
+import {
+  getMetadataPlaceholderDefinitions,
+  mergePlaceholderDefinitions,
+} from "./placeholder-definitions";
+import { ResultTemplateEditorLogic } from "./result-template-editor-logic";
+import { LazyTooltip } from "@/features/core/ui/components/lazy-tooltip";
+import { InfoIcon } from "@/features/icons";
 
 const RESULT_TEMPLATE_PLACEHOLDER_MIME_TYPE =
-    'application/x-memex-result-template-placeholder'
+  "application/x-memex-result-template-placeholder";
 
 export interface ResultTemplateEditorProps {
-    initialContentType: ObsidianImportContentType
-    currentContentTypeMetadata: ResultTemplateMetadata
-    settings: ResultTemplateSettings
-    showEmbedOption: boolean
-    onSave: (settings: ResultTemplateSettings) => Promise<void>
-    onClose: () => void
+  initialContentType: ObsidianImportContentType;
+  currentContentTypeMetadata: ResultTemplateMetadata;
+  settings: ResultTemplateSettings;
+  showEmbedOption: boolean;
+  onSave: (settings: ResultTemplateSettings) => Promise<void>;
+  onClose: () => void;
 }
 
-export const ResultTemplateEditor: React.FC<ResultTemplateEditorProps> = ({
-    initialContentType,
-    currentContentTypeMetadata,
-    settings,
-    showEmbedOption,
-    onSave,
-    onClose,
-}) => {
-    const { logic, state } = useLogic(ResultTemplateEditorLogic, {
-        initialContentType,
-        settings,
-        showEmbedOption,
-        onSave,
-        onClose,
-        window,
-    })
-    const selectedDefinition =
-        OBSIDIAN_IMPORT_CONTENT_TYPE_DEFINITION_BY_TYPE.get(
-            state.selectedContentType,
-        )
-    const placeholders = mergePlaceholderDefinitions(
-        selectedDefinition?.placeholders ?? [],
-        state.selectedContentType === initialContentType
-            ? getMetadataPlaceholderDefinitions(currentContentTypeMetadata)
-            : [],
-    )
-    const normalizedPlaceholderQuery = state.placeholderQuery.trim().toLowerCase()
-    const filteredPlaceholders =
-        normalizedPlaceholderQuery.length === 0
-            ? placeholders
-            : placeholders.filter(
-                  (placeholder) =>
-                      placeholder.path
-                          .toLowerCase()
-                          .includes(normalizedPlaceholderQuery) ||
-                      placeholder.label
-                          .toLowerCase()
-                          .includes(normalizedPlaceholderQuery),
-              )
-    const isSaveDisabled =
-        state.mode === 'custom' && state.template.trim().length === 0
-    return (
-        <EditorRoot data-result-card-interactive="true">
-            <Header>
-                <HeaderText>
-                    <Title>Result template</Title>
-                    <Subtitle>
-                        Choose how copied and dragged results are formatted.
-                    </Subtitle>
-                </HeaderText>
-                <HeaderActions>
-                    <ButtonComponent
-                        type="secondary"
-                        size="sm"
-                        label="Cancel"
-                        onClick={onClose}
-                    />
-                    <ButtonComponent
-                        type="primary"
-                        size="sm"
-                        label="Save template"
-                        disabled={isSaveDisabled}
-                        onClick={logic.save}
-                    />
-                </HeaderActions>
-            </Header>
-            <EditorBody>
-                <ContentTypeList aria-label="Content types">
-                    {OBSIDIAN_IMPORT_CONTENT_TYPE_DEFINITIONS.map(
-                        (definition) => (
-                            <ContentTypeButton
-                                key={definition.type}
-                                type="button"
-                                $selected={
-                                    definition.type ===
-                                    state.selectedContentType
-                                }
-                                onClick={() =>
-                                    logic.selectContentType(definition.type)
-                                }
-                            >
-                                {definition.label}
-                            </ContentTypeButton>
-                        ),
+export const ResultTemplateEditor = ({
+  initialContentType,
+  currentContentTypeMetadata,
+  settings,
+  showEmbedOption,
+  onSave,
+  onClose,
+}: ResultTemplateEditorProps) => {
+  const { subscribe, getSnapshot, getServerSnapshot } =
+    useUICapabilities().browserDeviceInfo;
+  const tooltipDeviceInfo = useSyncExternalStore(
+    subscribe,
+    getSnapshot,
+    getServerSnapshot,
+  );
+
+  const { logic, state } = useLogic({
+    LogicClass: ResultTemplateEditorLogic,
+    deps: { window },
+    inputs: {
+      initialContentType,
+      settings,
+      showEmbedOption,
+      onSave,
+      onClose,
+    },
+  });
+  const selectedDefinition =
+    OBSIDIAN_IMPORT_CONTENT_TYPE_DEFINITION_BY_TYPE.get(
+      state.selectedContentType,
+    );
+  const placeholders = mergePlaceholderDefinitions(
+    selectedDefinition?.placeholders ?? [],
+    state.selectedContentType === initialContentType
+      ? getMetadataPlaceholderDefinitions(currentContentTypeMetadata)
+      : [],
+  );
+  const normalizedPlaceholderQuery = state.placeholderQuery
+    .trim()
+    .toLowerCase();
+  const filteredPlaceholders =
+    normalizedPlaceholderQuery.length === 0
+      ? placeholders
+      : placeholders.filter(
+          (placeholder) =>
+            placeholder.path
+              .toLowerCase()
+              .includes(normalizedPlaceholderQuery) ||
+            placeholder.label
+              .toLowerCase()
+              .includes(normalizedPlaceholderQuery),
+        );
+  const isSaveDisabled =
+    state.saveState === "running" ||
+    (state.mode === "custom" && state.template.trim().length === 0);
+  return (
+    <div
+      data-result-card-interactive="true"
+      className={cn(
+        "w-180 max-w-full h-170 max-h-screen flex flex-col overflow-hidden bg-background text-foreground",
+        undefined,
+      )}
+    >
+      <div
+        className={cn(
+          "flex items-start justify-between gap-3 p-4 border-b",
+          undefined,
+        )}
+      >
+        <div className={cn("min-w-0", undefined)}>
+          <h2>Result template</h2>
+          <span>Choose how copied and dragged results are formatted.</span>
+        </div>
+        <div className={cn("flex flex-none items-center gap-2", undefined)}>
+          <ButtonComponent variant="outline" size={"sm"} onClick={onClose}>
+            {"Cancel"}
+          </ButtonComponent>
+          <ButtonComponent
+            variant="default"
+            size={"sm"}
+            disabled={isSaveDisabled}
+            onClick={logic.save}
+          >
+            {"Save template"}
+          </ButtonComponent>
+        </div>
+      </div>
+      <div
+        className={cn(
+          "flex-1 min-h-0 flex max-sm:flex-col overflow-hidden max-sm:overflow-auto",
+          undefined,
+        )}
+      >
+        <div
+          aria-label="Content types"
+          className={
+            "flex min-h-0 w-48 shrink-0 flex-col border-r max-sm:w-full max-sm:max-h-40 max-sm:border-r-0 max-sm:border-b"
+          }
+        >
+          <ScrollArea className={"flex flex-col"}>
+            <div className={"p-2"}>
+              {OBSIDIAN_IMPORT_CONTENT_TYPE_DEFINITIONS.map((definition) => (
+                <ButtonComponent
+                  key={definition.type}
+                  variant="secondary"
+                  size={"sm"}
+                  aria-pressed={definition.type === state.selectedContentType}
+                  onClick={() => logic.selectContentType(definition.type)}
+                  className={cn("w-full justify-start", undefined)}
+                >
+                  {<>{definition.label}</>}
+                </ButtonComponent>
+              ))}
+            </div>
+          </ScrollArea>
+        </div>
+        <div className={"flex flex-1 min-w-0 min-h-0 flex-col"}>
+          <ScrollArea className={"flex flex-col"}>
+            <div className={"p-4"}>
+              <h2>{selectedDefinition?.label ?? state.selectedContentType}</h2>
+              <RadioGroup
+                value={state.mode}
+                onValueChange={(value) =>
+                  logic.setMode(value as "embed" | "custom")
+                }
+                name="result-template-mode"
+                className={cn("grid grid-cols-1 sm:grid-cols-2", undefined)}
+              >
+                {showEmbedOption && (
+                  <Card className={cn("relative min-w-0", undefined)}>
+                    <Radio value="embed" aria-label="Embed card" />
+                    <span>Embed card</span>
+                    <span>
+                      Insert the interactive Memex card. This is the default in
+                      Obsidian.
+                    </span>
+                  </Card>
+                )}
+                <Card className={cn("relative min-w-0", undefined)}>
+                  <Radio value="custom" aria-label="Custom Markdown" />
+                  <span>Custom Markdown</span>
+                  <span>Render your own Markdown with result fields.</span>
+                </Card>
+              </RadioGroup>
+              {state.mode === "custom" && (
+                <div className={cn("mt-4", undefined)}>
+                  <label htmlFor="result-template">Markdown template</label>
+                  <TextArea
+                    id="result-template"
+                    value={state.template}
+                    onChange={(event) => logic.setTemplate(event.target.value)}
+                    onDragOver={(event) =>
+                      logic.handlePlaceholderDragOver(
+                        event,
+                        RESULT_TEMPLATE_PLACEHOLDER_MIME_TYPE,
+                      )
+                    }
+                    onDrop={(event) =>
+                      logic.handlePlaceholderDrop(
+                        event,
+                        RESULT_TEMPLATE_PLACEHOLDER_MIME_TYPE,
+                      )
+                    }
+                    rows={9}
+                    spellCheck={false}
+                    aria-label={"Markdown result template"}
+                    className={"min-h-44"}
+                  />
+                  <div
+                    className={cn(
+                      "flex items-center justify-between gap-3 mt-4 max-sm:items-stretch max-sm:flex-col",
+                      undefined,
                     )}
-                </ContentTypeList>
-                <TemplateColumn>
-                    <SectionHeading>
-                        {selectedDefinition?.label ?? state.selectedContentType}
-                    </SectionHeading>
-                    <ModeOptions>
-                        {showEmbedOption && (
-                            <ModeCard
-                                $selected={state.mode === 'embed'}
-                                onClick={() => logic.setMode('embed')}
-                            >
-                                <Radio
-                                    name="result-template-mode"
-                                    checked={state.mode === 'embed'}
-                                    onChange={() => logic.setMode('embed')}
-                                    label="Embed card"
-                                />
-                                <ModeDescription>
-                                    Insert the interactive Memex card. This is
-                                    the default in Obsidian.
-                                </ModeDescription>
-                            </ModeCard>
-                        )}
-                        <ModeCard
-                            $selected={state.mode === 'custom'}
-                            onClick={() => logic.setMode('custom')}
+                  >
+                    <div
+                      className={cn(
+                        "flex items-center gap-1 min-w-max",
+                        undefined,
+                      )}
+                    >
+                      <h2>Available placeholders</h2>
+                      <LazyTooltip
+                        delay={0}
+                        closeDelay={0}
+                        render={
+                          <ButtonComponent
+                            variant="ghost"
+                            size={"xs"}
+                            aria-label={"About template placeholders"}
+                          >
+                            {<InfoIcon size="16px" className="shrink-0" />}
+                          </ButtonComponent>
+                        }
+                        disabled={!tooltipDeviceInfo.shouldUseHoverInteractions}
+                        disableHoverablePopup
+                        placement={"top"}
+                        offset={4}
+                        side={"top"}
+                        content={
+                          "Click a placeholder to append it to the template, or drag it into the Markdown field."
+                        }
+                      />
+                    </div>
+                    <TextField
+                      value={state.placeholderQuery}
+                      onChange={(event) =>
+                        logic.setPlaceholderQuery(event.target.value)
+                      }
+                      placeholder="Search placeholders"
+                      aria-label={"Search available placeholders"}
+                      size="sm"
+                      className={cn("w-60 max-w-full max-sm:w-full", undefined)}
+                    />
+                  </div>
+                  <div className={cn("flex flex-col gap-1.5 mt-2", undefined)}>
+                    {filteredPlaceholders.length > 0 ? (
+                      filteredPlaceholders.map((placeholder) => (
+                        <ButtonComponent
+                          key={placeholder.path}
+                          variant="outline"
+                          size={"sm"}
+                          title={placeholder.label}
+                          draggable
+                          aria-label={`Insert {{${placeholder.path}}}`}
+                          onDragStart={(event) =>
+                            logic.handlePlaceholderDragStart(
+                              event,
+                              placeholder.path,
+                              RESULT_TEMPLATE_PLACEHOLDER_MIME_TYPE,
+                            )
+                          }
+                          onDragEnd={(event) => {
+                            event.stopPropagation();
+                            logic.setDraggingPlaceholder(false);
+                          }}
+                          onClick={() =>
+                            logic.insertPlaceholder(placeholder.path)
+                          }
+                          className={cn(
+                            "w-full justify-between cursor-grab active:cursor-grabbing",
+                            undefined,
+                          )}
                         >
-                            <Radio
-                                name="result-template-mode"
-                                checked={state.mode === 'custom'}
-                                onChange={() => logic.setMode('custom')}
-                                label="Custom Markdown"
-                            />
-                            <ModeDescription>
-                                Render your own Markdown with result fields.
-                            </ModeDescription>
-                        </ModeCard>
-                    </ModeOptions>
-                    {state.mode === 'custom' && (
-                        <CustomTemplateSection>
-                            <FieldLabel htmlFor="result-template">
-                                Markdown template
-                            </FieldLabel>
-                            <TemplateTextArea
-                                id="result-template"
-                                value={state.template}
-                                onChange={logic.setTemplate}
-                                $isDropTargetActive={state.isDraggingPlaceholder}
-                                onDragOver={(event) => {
-                                    if (
-                                        !event.dataTransfer.types.includes(
-                                            RESULT_TEMPLATE_PLACEHOLDER_MIME_TYPE,
-                                        )
-                                    ) {
-                                        return
-                                    }
-
-                                    event.preventDefault()
-                                    event.stopPropagation()
-                                    event.dataTransfer.dropEffect = 'copy'
-                                }}
-                                onDrop={(event) =>
-                                    logic.handlePlaceholderDrop(
-                                        event,
-                                        RESULT_TEMPLATE_PLACEHOLDER_MIME_TYPE,
-                                    )
-                                }
-                                rows={9}
-                                resize="vertical"
-                                spellCheck={false}
-                                ariaLabel="Markdown result template"
-                            />
-                            <PlaceholderHeader>
-                                <PlaceholderTitleGroup>
-                                    <PlaceholderHeading>
-                                        Available placeholders
-                                    </PlaceholderHeading>
-                                    <ButtonComponent
-                                        type="naked"
-                                        size="xs"
-                                        icon="info"
-                                        iconSize="14px"
-                                        ariaLabel="About template placeholders"
-                                        tooltip="Click a placeholder to append it to the template, or drag it into the Markdown field."
-                                        tooltipPlacement="top"
-                                    />
-                                </PlaceholderTitleGroup>
-                                <PlaceholderSearchField
-                                    value={state.placeholderQuery}
-                                    onChange={logic.setPlaceholderQuery}
-                                    placeholder="Search placeholders"
-                                    ariaLabel="Search available placeholders"
-                                    icon="searchIcon"
-                                    size="sm"
-                                />
-                            </PlaceholderHeader>
-                            <PlaceholderList>
-                                {filteredPlaceholders.length > 0 ? (
-                                    filteredPlaceholders.map((placeholder) => (
-                                        <PlaceholderButton
-                                            key={placeholder.path}
-                                            type="button"
-                                            title={placeholder.label}
-                                            draggable
-                                            aria-label={`Insert {{${placeholder.path}}}`}
-                                            onDragStart={(event) => {
-                                                event.stopPropagation()
-                                                event.dataTransfer.effectAllowed =
-                                                    'copy'
-                                                event.dataTransfer.setData(
-                                                    RESULT_TEMPLATE_PLACEHOLDER_MIME_TYPE,
-                                                    placeholder.path,
-                                                )
-                                                event.dataTransfer.setData(
-                                                    'text/plain',
-                                                    `{{${placeholder.path}}}`,
-                                                )
-                                                logic.setDraggingPlaceholder(true)
-                                            }}
-                                            onDragEnd={(event) => {
-                                                event.stopPropagation()
-                                                logic.setDraggingPlaceholder(false)
-                                            }}
-                                            onClick={() =>
-                                                logic.insertPlaceholder(
-                                                    placeholder.path,
-                                                )
-                                            }
-                                        >
-                                            <PlaceholderToken>
-                                                {`{{${placeholder.path}}}`}
-                                            </PlaceholderToken>
-                                            <PlaceholderLabel>
-                                                {placeholder.label}
-                                            </PlaceholderLabel>
-                                        </PlaceholderButton>
-                                    ))
-                                ) : (
-                                    <PlaceholderEmptyState>
-                                        No placeholders found
-                                    </PlaceholderEmptyState>
+                          {
+                            <>
+                              <code
+                                className={cn(
+                                  "min-w-0 overflow-hidden text-ellipsis whitespace-nowrap",
+                                  undefined,
                                 )}
-                            </PlaceholderList>
-                        </CustomTemplateSection>
+                              >
+                                {`{{${placeholder.path}}}`}
+                              </code>
+                              <span>{placeholder.label}</span>
+                            </>
+                          }
+                        </ButtonComponent>
+                      ))
+                    ) : (
+                      <EmptyState>No placeholders found</EmptyState>
                     )}
-                </TemplateColumn>
-            </EditorBody>
-        </EditorRoot>
-    )
-}
-
-function mergePlaceholderDefinitions(
-    ...definitionLists: TemplatePlaceholderDefinition[][]
-): TemplatePlaceholderDefinition[] {
-    const definitions = new Map<string, TemplatePlaceholderDefinition>()
-    for (const definition of definitionLists.flat()) {
-        if (!isAvailableTemplatePlaceholder(definition.path)) {
-            continue
-        }
-        definitions.set(definition.path, definition)
-    }
-
-    return [...definitions.values()].sort(
-        (first, second) =>
-            getPlaceholderPriority(first) - getPlaceholderPriority(second),
-    )
-}
-
-function isAvailableTemplatePlaceholder(path: string): boolean {
-    const normalizedPath = path.toLowerCase()
-    const normalizedLeaf = normalizedPath.split('.').at(-1) ?? normalizedPath
-    const excludedPaths = new Set([
-        'id',
-        'content_id',
-        'library_id',
-        'status',
-        'unsaved',
-        'renderkey',
-        'type',
-        'snippets',
-        'import_updated_at',
-        'rule_id',
-        'rule_order',
-        'tag_ids',
-        'content',
-        'private',
-        'parent_content_id',
-        'parent_library_id',
-        'parent_content_type',
-        'content.type',
-        'user_id',
-        'tag_entities',
-        'related_content_entities',
-    ])
-
-    if (
-        excludedPaths.has(normalizedPath) ||
-        normalizedPath.startsWith('content.')
-    ) {
-        return false
-    }
-
-    return !(
-        normalizedLeaf === 'isfake' ||
-        normalizedLeaf === 'faketype' ||
-        normalizedLeaf === 'selectedresultcontentid' ||
-        normalizedPath.startsWith('pendingsearchentry') ||
-        normalizedPath.startsWith('pendingimageupload') ||
-        normalizedPath.startsWith('pendingpdfimport') ||
-        normalizedPath.startsWith('kindleimportsave')
-    )
-}
-
-function getMetadataPlaceholderDefinitions(
-    metadata: ResultTemplateMetadata,
-): TemplatePlaceholderDefinition[] {
-    const paths = new Set<string>()
-
-    const visit = (value: unknown, path: string, depth: number): void => {
-        const isNestedRecord = isRecord(value)
-        if (path.length > 0 && !isNestedRecord) {
-            paths.add(path)
-        }
-        if (depth >= 4 || !isNestedRecord) {
-            return
-        }
-
-        for (const [key, nestedValue] of Object.entries(value)) {
-            visit(
-                nestedValue,
-                path.length > 0 ? `${path}.${key}` : key,
-                depth + 1,
-            )
-        }
-    }
-
-    visit(metadata, '', 0)
-
-    return [...paths].map((path) => ({
-        path,
-        label: humanizePlaceholderPath(path),
-    }))
-}
-
-function getPlaceholderPriority(
-    placeholder: TemplatePlaceholderDefinition,
-): number {
-    const path = placeholder.path.toLowerCase()
-    const leaf = path.split('.').at(-1) ?? path
-    const label = placeholder.label.toLowerCase()
-
-    if (label.includes('json')) {
-        return 100
-    }
-    if (
-        leaf === 'title' ||
-        leaf === 'name' ||
-        leaf === 'subtitle' ||
-        leaf === 'source_title'
-    ) {
-        return 10
-    }
-    if (leaf === 'text' || leaf === 'description' || leaf === 'content') {
-        return 20
-    }
-    if (
-        leaf === 'url' ||
-        leaf.endsWith('_url') ||
-        leaf.endsWith('_urls') ||
-        leaf.includes('share') ||
-        leaf.includes('reader')
-    ) {
-        return 30
-    }
-    if (leaf === 'tags' || leaf === 'tag_names') {
-        return 40
-    }
-    if (leaf === 'summary' || leaf === 'summary_markdown') {
-        return 50
-    }
-    if (leaf === 'transcript' || leaf === 'transcript_markdown') {
-        return 60
-    }
-    if (
-        leaf === 'id' ||
-        leaf.endsWith('_id') ||
-        leaf.endsWith('_ids') ||
-        leaf === 'type' ||
-        leaf.endsWith('_type') ||
-        leaf === 'private' ||
-        leaf.endsWith('_status') ||
-        leaf === 'created_at' ||
-        leaf === 'updated_at' ||
-        leaf === 'import_updated_at' ||
-        leaf === 'rule_order' ||
-        leaf === 'storage_path' ||
-        leaf === 'mime_type' ||
-        leaf === 'tag_entities' ||
-        leaf === 'related_content_entities' ||
-        leaf === 'snippets'
-    ) {
-        return 100
-    }
-
-    return 70
-}
-
-function humanizePlaceholderPath(path: string): string {
-    return path
-        .split('.')
-        .map((segment) =>
-            segment
-                .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-                .replace(/[_-]+/g, ' '),
-        )
-        .join(' › ')
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value != null && !Array.isArray(value)
-}
-
-const EditorRoot = styled.div`
-    width: min(720px, calc(100vw - 24px));
-    height: min(680px, calc(100vh - 24px));
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    background: ${(props) => props.theme.surface.searchOverlayBackground};
-    color: ${(props) => props.theme.colors.textPrimary};
-`
-
-const Header = styled.div`
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: ${(props) => props.theme.spacing['3']};
-    padding: ${(props) => props.theme.spacing['4']};
-    border-bottom: 1px solid ${(props) => props.theme.border.default};
-`
-
-const HeaderText = styled.div`
-    min-width: 0;
-`
-
-const Title = styled.div`
-    font-size: 16px;
-    font-weight: 600;
-    font-family:
-        'IBM Plex Serif', ${(props) => props.theme.typography.fontFamily.serif};
-`
-
-const Subtitle = styled.div`
-    margin-top: 4px;
-    color: ${(props) => props.theme.colors.textSecondary};
-    font-size: 13px;
-    line-height: 1.4;
-`
-
-const HeaderActions = styled.div`
-    display: flex;
-    flex: 0 0 auto;
-    align-items: center;
-    gap: ${(props) => props.theme.spacing['2']};
-`
-
-const EditorBody = styled.div`
-    flex: 1;
-    min-height: 0;
-    display: grid;
-    grid-template-columns: minmax(150px, 0.38fr) minmax(0, 1fr);
-    overflow: hidden;
-
-    @media (max-width: 520px) {
-        grid-template-columns: 1fr;
-        overflow: auto;
-    }
-`
-
-const ContentTypeList = styled.div`
-    min-height: 0;
-    padding: ${(props) => props.theme.spacing['2']};
-    border-right: 1px solid ${(props) => props.theme.border.default};
-    overflow-y: auto;
-
-    @media (max-width: 520px) {
-        max-height: 160px;
-        border-right: 0;
-        border-bottom: 1px solid ${(props) => props.theme.border.default};
-    }
-`
-
-const ContentTypeButton = styled.button<{ $selected: boolean }>`
-    width: 100%;
-    min-height: 34px;
-    padding: 0 ${(props) => props.theme.spacing['2']};
-    border: 0;
-    border-radius: ${(props) => props.theme.borderRadius.lg};
-    background: ${(props) =>
-        props.$selected ? props.theme.colors.backgroundBg2 : 'transparent'};
-    color: ${(props) => props.theme.colors.textPrimary};
-    text-align: left;
-    cursor: pointer;
-
-    &:hover {
-        background: ${(props) => props.theme.colors.backgroundBg2};
-    }
-`
-
-const TemplateColumn = styled.div`
-    min-width: 0;
-    min-height: 0;
-    padding: ${(props) => props.theme.spacing['4']};
-    overflow-y: auto;
-`
-
-const SectionHeading = styled.div`
-    margin-bottom: ${(props) => props.theme.spacing['3']};
-    font-size: 14px;
-    font-weight: 600;
-`
-
-const ModeOptions = styled.div`
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: ${(props) => props.theme.spacing['2']};
-
-    @media (max-width: 520px) {
-        grid-template-columns: 1fr;
-    }
-`
-
-const ModeCard = styled.div<{ $selected: boolean }>`
-    padding: ${(props) => props.theme.spacing['3']};
-    border: 1px solid
-        ${(props) =>
-            props.$selected
-                ? props.theme.border.focus
-                : props.theme.border.default};
-    border-radius: ${(props) => props.theme.borderRadius.xl};
-    background: ${(props) => props.theme.colors.backgroundBg1};
-    cursor: pointer;
-`
-
-const ModeDescription = styled.div`
-    margin-top: ${(props) => props.theme.spacing['2']};
-    color: ${(props) => props.theme.colors.textSecondary};
-    font-size: 12px;
-    line-height: 1.4;
-`
-
-const CustomTemplateSection = styled.div`
-    margin-top: ${(props) => props.theme.spacing['4']};
-`
-
-const FieldLabel = styled.label`
-    display: block;
-    margin-bottom: ${(props) => props.theme.spacing['2']};
-    font-size: 13px;
-    font-weight: 600;
-`
-
-const TemplateTextArea = styled(TextArea)<{
-    $isDropTargetActive: boolean
-}>`
-    min-height: 180px;
-    font-family:
-        ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    box-shadow: ${(props) =>
-        props.$isDropTargetActive
-            ? `0 0 0 2px ${props.theme.border.focus}`
-            : 'none'};
-`
-
-const PlaceholderHeader = styled.div`
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: ${(props) => props.theme.spacing['3']};
-    margin-top: ${(props) => props.theme.spacing['4']};
-
-    @media (max-width: 520px) {
-        align-items: stretch;
-        flex-direction: column;
-    }
-`
-
-const PlaceholderTitleGroup = styled.div`
-    display: flex;
-    align-items: center;
-    gap: ${(props) => props.theme.spacing['1']};
-    min-width: max-content;
-`
-
-const PlaceholderHeading = styled.div`
-    font-size: 15px;
-    font-weight: 600;
-`
-
-const PlaceholderSearchField = styled(TextField)`
-    width: min(240px, 48%);
-
-    @media (max-width: 520px) {
-        width: 100%;
-    }
-`
-
-const PlaceholderList = styled.div`
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    margin-top: ${(props) => props.theme.spacing['2']};
-`
-
-const PlaceholderButton = styled.button`
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: ${(props) => props.theme.spacing['3']};
-    width: 100%;
-    min-height: 34px;
-    padding: 7px 10px;
-    border: 1px solid ${(props) => props.theme.border.default};
-    border-radius: ${(props) => props.theme.borderRadius.md};
-    background: ${(props) => props.theme.colors.backgroundBg2};
-    color: ${(props) => props.theme.colors.textSecondary};
-    text-align: left;
-    cursor: grab;
-
-    &:active {
-        cursor: grabbing;
-    }
-
-    &:hover {
-        color: ${(props) => props.theme.colors.textPrimary};
-        border-color: ${(props) => props.theme.border.focus};
-    }
-`
-
-const PlaceholderToken = styled.span`
-    min-width: 0;
-    overflow: hidden;
-    font-family:
-        ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    font-size: 11px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-`
-
-const PlaceholderLabel = styled.span`
-    flex: 0 1 auto;
-    color: ${(props) => props.theme.colors.textSecondary};
-    font-size: 12px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-`
-
-const PlaceholderEmptyState = styled.div`
-    padding: ${(props) => props.theme.spacing['4']};
-    border: 1px dashed ${(props) => props.theme.border.default};
-    border-radius: ${(props) => props.theme.borderRadius.md};
-    color: ${(props) => props.theme.colors.textSecondary};
-    font-size: 12px;
-    text-align: center;
-`
+                  </div>
+                </div>
+              )}
+            </div>
+          </ScrollArea>
+        </div>
+      </div>
+    </div>
+  );
+};
