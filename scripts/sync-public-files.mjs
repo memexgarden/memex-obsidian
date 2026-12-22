@@ -3,25 +3,25 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const REQUIRED_ROOT_FILES = [
-    ['app/src/entries/obsidian/manifest.json', 'manifest.json'],
-    ['app/src/entries/obsidian/styles.css', 'styles.css'],
+    ['client/touchpoints/obsidian/manifest.json', 'manifest.json'],
+    ['client/touchpoints/obsidian/styles.css', 'styles.css'],
 ]
 
 const REQUIRED_PLUGIN_BUNDLE_FILES = [
-    ['app/dist/obsidian/main.js', 'plugin/memex/main.js'],
-    ['app/dist/obsidian/main.js.map', 'plugin/memex/main.js.map'],
-    ['app/dist/obsidian/manifest.json', 'plugin/memex/manifest.json'],
-    ['app/dist/obsidian/styles.css', 'plugin/memex/styles.css'],
+    ['dist/client/obsidian/main.js', 'plugin/memex/main.js'],
+    ['dist/client/obsidian/main.js.map', 'plugin/memex/main.js.map'],
+    ['dist/client/obsidian/manifest.json', 'plugin/memex/manifest.json'],
+    ['dist/client/obsidian/styles.css', 'plugin/memex/styles.css'],
 ]
 
 const SOURCE_SNAPSHOT_PATHS = [
     [
-        'app/src/entries/obsidian',
-        'source-snapshot/app/src/entries/obsidian',
+        'client/touchpoints/obsidian',
+        'source-snapshot/client/touchpoints/obsidian',
     ],
     [
-        'app/src/features/obsidian',
-        'source-snapshot/app/src/features/obsidian',
+        'client/src/features/obsidian',
+        'source-snapshot/client/src/features/obsidian',
     ],
 ]
 
