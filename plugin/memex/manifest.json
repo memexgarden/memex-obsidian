@@ -1,7 +1,7 @@
 {
     "id": "memex",
     "name": "Memex",
-    "version": "2026.12.230110",
+    "version": "2026.12.230111",
     "minAppVersion": "1.11.4",
     "description": "Search, cite & chat with your bookmarking second brain.",
     "author": "Memex.Garden",
