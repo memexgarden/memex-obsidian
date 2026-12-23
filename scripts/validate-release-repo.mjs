@@ -2,6 +2,7 @@ import { access, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+const SOURCE_MAP = 'plugin/memex/main.js.map'
 const REQUIRED_ROOT_FILES = [
     'README.md',
     'LICENSE',
@@ -10,11 +11,15 @@ const REQUIRED_ROOT_FILES = [
     'styles.css',
     '.env.example',
     'plugin/memex/main.js',
-    'plugin/memex/main.js.map',
+    SOURCE_MAP,
     'plugin/memex/manifest.json',
     'plugin/memex/styles.css',
     'source-snapshot/client/touchpoints/obsidian/main.tsx',
-    'source-snapshot/client/src/features/obsidian/result-card-format.ts',
+]
+
+const FORMATTER_PATHS = [
+    'client/src/features/obsidian/result-card-format.ts',
+    'client/src/features/obsidian/utils/result-card-format.ts',
 ]
 
 const REQUIRED_PUBLIC_ENVS = [
@@ -38,10 +43,45 @@ function assertSemver(version) {
     }
 }
 
+async function assertFormatterSnapshot() {
+    const text = await readFile(path.join(repoRoot, SOURCE_MAP), 'utf8')
+    let map
+    try {
+        map = JSON.parse(text)
+    } catch (cause) {
+        throw new Error(`${SOURCE_MAP} must contain valid JSON.`, { cause })
+    }
+
+    if (
+        map?.version !== 3 ||
+        !Array.isArray(map.sources) ||
+        !map.sources.every((source) => typeof source === 'string')
+    ) {
+        throw new Error(`${SOURCE_MAP} must be a version 3 source map with source paths.`)
+    }
+
+    const formatters = map.sources.filter((source) =>
+        path.posix.basename(source) === 'result-card-format.ts',
+    )
+    if (formatters.length !== 1) {
+        throw new Error(`${SOURCE_MAP} must list exactly one result-card-format.ts source.`)
+    }
+
+    const formatterPath = FORMATTER_PATHS.find((suffix) =>
+        `/${formatters[0]}`.endsWith(`/${suffix}`),
+    )
+    if (!formatterPath) {
+        throw new Error(`${SOURCE_MAP} lists an unknown result-card-format.ts path.`)
+    }
+    await assertFileExists(`source-snapshot/${formatterPath}`)
+}
+
 async function validate() {
     for (const relativePath of REQUIRED_ROOT_FILES) {
         await assertFileExists(relativePath)
     }
+
+    await assertFormatterSnapshot()
 
     const manifest = JSON.parse(
         await readFile(path.join(repoRoot, 'manifest.json'), 'utf8'),
