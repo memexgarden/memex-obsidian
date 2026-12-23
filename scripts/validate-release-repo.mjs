@@ -14,7 +14,7 @@ const REQUIRED_ROOT_FILES = [
     'plugin/memex/manifest.json',
     'plugin/memex/styles.css',
     'source-snapshot/client/touchpoints/obsidian/main.tsx',
-    'source-snapshot/client/src/features/obsidian/result-card-format.ts',
+    'source-snapshot/client/src/features/obsidian/utils/result-card-format.ts',
 ]
 
 const REQUIRED_PUBLIC_ENVS = [
