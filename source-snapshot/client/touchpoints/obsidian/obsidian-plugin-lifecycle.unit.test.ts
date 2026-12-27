@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { DEFAULT_PULL_IMPORT_SETTINGS } from "./pull-import-definitions";
+import {
+  DEFAULT_PULL_IMPORT_SETTINGS,
+  OBSIDIAN_IMPORT_CONTENT_TYPE_DEFINITIONS,
+} from "./pull-import-definitions";
+import { Notice } from "./test-obsidian-host";
 import {
   connectPage,
   createDeferred,
@@ -13,6 +17,7 @@ import {
   PAGE_UPDATED_AT,
   seedImportPages,
 } from "./test-obsidian-plugin";
+import { MEMEX_OBSIDIAN_VIEW_TYPE } from "./view";
 
 const { mocks } = vi.hoisted(() => ({
   mocks: {
@@ -101,6 +106,91 @@ describe("MemexObsidianPlugin Effect resource ownership", () => {
     await command;
   });
 
+  const { templatesFolderPath } = DEFAULT_PULL_IMPORT_SETTINGS;
+  const TEMPLATE_COUNT = OBSIDIAN_IMPORT_CONTENT_TYPE_DEFINITIONS.length;
+
+  it("starts and imports after Obsidian restarts with the templates in the vault", async () => {
+    const first = await setupPlugin();
+    await first.plugin.onload();
+    await vi.waitFor(() =>
+      expect(first.vault.notes(templatesFolderPath)).toHaveLength(
+        TEMPLATE_COUNT,
+      ),
+    );
+    await first.plugin.onunload();
+    await seedImportPages(first.app);
+    Notice.shown.length = 0;
+
+    first.vault.restart();
+    const second = createTestPlugin(IMPORT_DATA, first.vault);
+    await second.plugin.onload();
+    expect(second.commands).toContain("toggle-memex-sidebar");
+    expect(second.ribbon.has("Open Memex")).toBe(true);
+    second.vault.finishLayout();
+
+    await vi.waitFor(() =>
+      expect(Date.parse(second.savedImport().lastFetchedUpdatedAt ?? "")).toBe(
+        Date.parse(PAGE_UPDATED_AT),
+      ),
+    );
+    expect(second.vault.notes("Inbox")).toHaveLength(2);
+    expect(Notice.shown).toEqual([]);
+  });
+
+  it("runs a manual import while the first templates are written", async () => {
+    const { app, plugin, vault } = await setupPlugin({
+      pullImport: { ...IMPORT_DATA.pullImport, enabled: false },
+    });
+    await seedImportPages(app);
+    const folder = vault.holdNext(
+      "createFolder",
+      DEFAULT_PULL_IMPORT_SETTINGS.pluginFolderPath,
+    );
+    Notice.shown.length = 0;
+    await plugin.onload();
+    await folder.reached;
+    const command = plugin.runPullImportNow();
+    folder.release();
+    await command;
+
+    expect(vault.notes("Inbox")).toHaveLength(2);
+    expect(vault.notes(templatesFolderPath)).toHaveLength(TEMPLATE_COUNT);
+    expect(Notice.shown).toEqual([
+      "Memex pull import complete. Imported 2, skipped 0.",
+    ]);
+  });
+
+  it("keeps working when the template folder cannot be made", async () => {
+    const { plugin, vault, ribbon, revealedLeaves } = await setupPlugin();
+    Notice.shown.length = 0;
+    vault.vault.createFolder = async () => {
+      throw new Error("No space left on device");
+    };
+    await plugin.onload();
+    await vi.waitFor(() =>
+      expect(Notice.shown).toEqual([
+        "Could not prepare the Memex import templates.",
+      ]),
+    );
+    ribbon.get("Open Memex")?.();
+
+    await vi.waitFor(() => expect(revealedLeaves).toHaveLength(1));
+  });
+
+  it("shows the open Memex pane again when the ribbon icon is clicked", async () => {
+    const { plugin, ribbon, leaves, revealedLeaves } = await setupPlugin();
+    await plugin.onload();
+    ribbon.get("Open Memex")?.();
+    await vi.waitFor(() => expect(leaves).toHaveLength(1));
+    ribbon.get("Open Memex")?.();
+    await vi.waitFor(() => expect(revealedLeaves).toHaveLength(2));
+
+    expect(leaves).toHaveLength(1);
+    expect(leaves[0]?.view.getViewType()).toBe(MEMEX_OBSIDIAN_VIEW_TYPE);
+    expect(revealedLeaves[0]).toBe(leaves[0]);
+    expect(revealedLeaves[1]).toBe(leaves[0]);
+  });
+
   it("interrupts startup when onunload runs before loadData finishes", async () => {
     const { plugin, vault, workspaceEvents } = await setupPlugin();
     const loadGate = createDeferred<unknown>();
@@ -119,10 +209,10 @@ describe("MemexObsidianPlugin Effect resource ownership", () => {
   });
 
   it("releases listeners, auth sync, polling and panes on unload while an accepted vault write still runs", async () => {
-    const { app, plugin, vault, workspaceEvents, detachedLeaves, addLeaf } =
+    const { app, plugin, vault, workspaceEvents, detachedLeaves, createLeaf } =
       await setupPlugin(IMPORT_DATA);
     await seedImportPages(app);
-    addLeaf();
+    await createLeaf().setViewState({ type: MEMEX_OBSIDIAN_VIEW_TYPE });
     const setInterval = vi.spyOn(window, "setInterval");
     const clearInterval = vi.spyOn(window, "clearInterval");
     const write = vault.holdNext("create", "Inbox");

@@ -4,6 +4,7 @@ import { observeResize } from "@/features/core/logic/observe-resize";
 import type { ComponentProps, ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { OverlayEnvironmentProvider } from "@/features/core/ui/components/overlay";
+import { followElementUntilStill } from "./follow-element-until-still";
 import { ObsidianSidebarSurface } from "./sidebar-surface";
 import type { ObsidianRuntime } from "./runtime";
 import type { MemexSidebarHostMessage } from "@/features/obsidian/utils/sidebar-iframe-bridge";
@@ -44,21 +45,24 @@ export class ObsidianSidebarSessionCache {
     this.ensureSession();
     this.releaseAttachment?.();
     this.activeContainer = containerEl;
-    const unobserveResize = observeResize(containerEl, () => {
+    let stopFollowing: (() => void) | null = null;
+    const follow = (): void => {
+      stopFollowing?.();
       this.updateOverlayPosition();
-    });
+      stopFollowing = followElementUntilStill(containerEl, () => {
+        this.updateOverlayPosition();
+      });
+    };
+    const unobserveResize = observeResize(containerEl, follow);
     window.addEventListener("resize", this.handleViewportChange);
     window.addEventListener("scroll", this.handleViewportChange, true);
-    this.updateOverlayPosition();
-    const rafId = window.requestAnimationFrame(() => {
-      this.updateOverlayPosition();
-    });
+    follow();
     this.releaseAttachment = () => {
       this.releaseAttachment = null;
       unobserveResize();
       window.removeEventListener("resize", this.handleViewportChange);
       window.removeEventListener("scroll", this.handleViewportChange, true);
-      window.cancelAnimationFrame(rafId);
+      stopFollowing?.();
     };
   }
 

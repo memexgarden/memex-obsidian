@@ -37,7 +37,7 @@ Use it to search your saved web pages, notes, highlights, PDFs, videos, images, 
 2. Click `Login`.
 3. Sign in with your Memex account in the browser.
 4. Return to Obsidian.
-5. Run the `Toggle Memex Sidebar` command to open Memex inside your vault.
+5. Click the Memex icon in the left ribbon to open Memex inside your vault. You can also run the `Toggle Memex Sidebar` command.
 
 ## Pull Imports
 

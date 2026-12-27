@@ -5,16 +5,22 @@ import {
 } from "@/features/core/live/create-obsidian-dependencies";
 import {
   type EventRef,
-  Notice,
   Plugin,
   type TAbstractFile,
   normalizePath,
 } from "obsidian";
 import { handleObsidianEditorDrop } from "./editor-drop";
 import {
+  isScopeClosed,
   ObsidianResourceScope,
   runObsidianEffect,
 } from "./obsidian-resource-scope";
+import { openMemexPane, toggleMemexPane } from "./memex-pane";
+import {
+  MEMEX_RIBBON_ICON_ID,
+  registerMemexRibbonIcon,
+} from "./memex-ribbon-icon";
+import { showNotice } from "./show-notice";
 import { MemexObsidianSettingTab } from "./pull-import-settings-tab";
 import { ResultCardRenderChild } from "./result-card-render-child";
 import { ObsidianSidebarSessionCache } from "./sidebar-session-cache";
@@ -54,10 +60,6 @@ import {
 } from "./oauth-protocol-callback";
 
 const OAUTH_LOGIN_PROVIDER = "google";
-
-function showNotice(message: string): Notice {
-  return new Notice(message);
-}
 
 export default class MemexObsidianPlugin extends Plugin {
   public settings: MemexObsidianSettings = DEFAULT_SETTINGS;
@@ -150,15 +152,14 @@ export default class MemexObsidianPlugin extends Plugin {
           pullImportLogic.stopPolling();
         }),
       );
-      yield* pullImportLogic.initializeEffect();
-      this.configurePullImportPolling();
-      if (this.settings.pullImport.enabled) {
-        yield* Effect.forkIn(
-          this.runPullImportEffect({ silent: true }),
+      // Obsidian lists the files of the vault only when its layout is ready.
+      this.app.workspace.onLayoutReady(() => {
+        if (isScopeClosed(scope)) return;
+        void this.pluginScope.fork(
           scope,
-          { startImmediately: true },
+          this.startPullImportsEffect(pullImportLogic),
         );
-      }
+      });
 
       const sidebarSessions = new ObsidianSidebarSessionPool(() =>
         this.createSidebarSession(),
@@ -181,11 +182,16 @@ export default class MemexObsidianPlugin extends Plugin {
         ),
       );
 
+      registerMemexRibbonIcon();
+      this.addRibbonIcon(MEMEX_RIBBON_ICON_ID, "Open Memex", () => {
+        void openMemexPane(this.app.workspace);
+      });
+
       this.addCommand({
         id: "toggle-memex-sidebar",
         name: "Toggle Memex Sidebar",
         callback: () => {
-          void this.toggleSidebar();
+          void toggleMemexPane(this.app.workspace);
         },
       });
 
@@ -272,7 +278,7 @@ export default class MemexObsidianPlugin extends Plugin {
     scope: Scope.Closeable,
   ): Effect.Effect<void> {
     return Effect.suspend(() => {
-      this.app.workspace.onLayoutReady?.(() => {
+      this.app.workspace.onLayoutReady(() => {
         if (scope.state._tag === "Closed") return;
         this.syncObsidianTheme();
       });
@@ -296,6 +302,28 @@ export default class MemexObsidianPlugin extends Plugin {
           });
         }),
       );
+    });
+  }
+
+  private startPullImportsEffect(
+    pullImportLogic: ObsidianPullImportLogic,
+  ): Effect.Effect<void, unknown> {
+    return Effect.gen({ self: this }, function* () {
+      yield* pullImportLogic.initializeEffect().pipe(
+        Effect.catch((error) =>
+          Effect.sync(() => {
+            showNotice("Could not prepare the Memex import templates.");
+            this.errorHandling.captureError(error, {
+              context: "Prepare the Obsidian import templates",
+              errorClass: "red",
+            });
+          }),
+        ),
+      );
+      this.configurePullImportPolling();
+      if (this.settings.pullImport.enabled) {
+        yield* this.runPullImportEffect({ silent: true });
+      }
     });
   }
 
@@ -506,61 +534,11 @@ export default class MemexObsidianPlugin extends Plugin {
     }
   }
 
-  async toggleSidebar(): Promise<void> {
-    const existingLeaves = this.app.workspace.getLeavesOfType(
-      MEMEX_OBSIDIAN_VIEW_TYPE,
-    );
-    if (existingLeaves.length > 0) {
-      existingLeaves.forEach((leaf) => leaf.detach());
-      return;
-    }
-
-    const leaf =
-      this.app.workspace.getRightLeaf(false) ??
-      this.app.workspace.getLeaf(false);
-
-    if (!leaf) {
-      showNotice("Could not open Memex sidebar leaf.");
-      return;
-    }
-
-    await leaf.setViewState({
-      type: MEMEX_OBSIDIAN_VIEW_TYPE,
-      active: true,
-    });
-    await this.app.workspace.revealLeaf(leaf);
-  }
-
-  async ensureSidebarOpen(): Promise<void> {
-    const existingLeaves = this.app.workspace.getLeavesOfType(
-      MEMEX_OBSIDIAN_VIEW_TYPE,
-    );
-    if (existingLeaves.length > 0) {
-      await this.app.workspace.revealLeaf(existingLeaves[0]);
-      return;
-    }
-
-    const leaf =
-      this.app.workspace.getRightLeaf(false) ??
-      this.app.workspace.getLeaf(false);
-
-    if (!leaf) {
-      showNotice("Could not open Memex sidebar leaf.");
-      return;
-    }
-
-    await leaf.setViewState({
-      type: MEMEX_OBSIDIAN_VIEW_TYPE,
-      active: true,
-    });
-    await this.app.workspace.revealLeaf(leaf);
-  }
-
   async openSearchNotesInSidebar(params: {
     contentEntityId: string;
     title: string;
   }): Promise<void> {
-    await this.ensureSidebarOpen();
+    await openMemexPane(this.app.workspace);
     const sidebarView = this.app.workspace.getLeavesOfType(
       MEMEX_OBSIDIAN_VIEW_TYPE,
     )[0]?.view;

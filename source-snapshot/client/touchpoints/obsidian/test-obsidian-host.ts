@@ -3,8 +3,14 @@
  * The real `obsidian` module is injected by Obsidian at runtime and marked external in Vite builds.
  */
 export class Notice {
-  constructor(public readonly message: string) {}
+  static readonly shown: string[] = [];
+
+  constructor(public readonly message: string) {
+    Notice.shown.push(message);
+  }
 }
+
+export function addIcon(): void {}
 
 export class Component {
   private readonly cleanups: Array<() => void> = [];
@@ -25,6 +31,7 @@ export class Plugin extends Component {
   manifest: unknown;
 
   addCommand(): void {}
+  addRibbonIcon(): void {}
   addSettingTab(): void {}
   registerEvent(): void {}
   registerView(): void {}

@@ -146,6 +146,49 @@ describe("Obsidian pane close vs plugin unload and resource ownership", () => {
     paneB.contentEl.remove();
   });
 
+  it("shows Memex over the pane after the sidebar slides open", async () => {
+    const { runtime, ready } = await setupRuntime();
+    ready();
+    const pluginScope = Scope.makeUnsafe();
+    const pane = new MemexSidebarView(
+      {} as WorkspaceLeaf,
+      runtime,
+      createSessions(pluginScope),
+      pluginScope,
+    );
+    const bounds = { left: 1024, top: 40, width: 300, height: 760 };
+    pane.contentEl = createConnectedContainer(bounds);
+    const nextFrame = () =>
+      new Promise((resolve) => window.requestAnimationFrame(resolve));
+
+    await pane.onOpen();
+    for (const [left, top] of [
+      [1024, 40],
+      [1024, 40],
+      [882, 40],
+      [724, 40],
+      ...Array.from({ length: 20 }, (_, step) => [724, 41 + step]),
+    ]) {
+      Object.assign(bounds, { left, top });
+      await nextFrame();
+    }
+
+    const overlay = document.querySelector<HTMLElement>(
+      '[data-memex-obsidian-sidebar-overlay="true"]',
+    );
+    await vi.waitFor(() => expect(overlay?.style.top).toBe("60px"));
+    expect(overlay?.style.left).toBe("724px");
+    expect(overlay?.style.visibility).toBe("visible");
+
+    const measure = vi.spyOn(pane.contentEl, "getBoundingClientRect");
+    for (let frame = 0; frame < 15; frame += 1) await nextFrame();
+    measure.mockClear();
+    for (let frame = 0; frame < 3; frame += 1) await nextFrame();
+    expect(measure).not.toHaveBeenCalled();
+
+    await Effect.runPromise(Scope.close(pluginScope, Exit.void));
+  });
+
   it("removes an open pane at once when the plugin scope closes during an accepted write", async () => {
     const { runtime, ready } = await setupRuntime();
     ready();

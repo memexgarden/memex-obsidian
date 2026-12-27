@@ -44,14 +44,37 @@ export async function seedImportPages(app: ObsidianTestApp): Promise<void> {
 }
 
 /** The plugin with a stand-in for the Obsidian app and its data file. */
-export function createTestPlugin(data: unknown = {}) {
-  const vault = createTestVault();
+export function createTestPlugin(
+  data: unknown = {},
+  vault = createTestVault(),
+) {
   const workspaceEvents = new Set<EventRef>();
   const leaves: WorkspaceLeaf[] = [];
   const detachedLeaves: WorkspaceLeaf[] = [];
+  const revealedLeaves: WorkspaceLeaf[] = [];
+  const ribbon = new Map<string, () => void>();
+  const commands: string[] = [];
   const secrets = new Map<string, string>();
   let savedData = data;
   let createView: ((leaf: WorkspaceLeaf) => MemexSidebarView) | null = null;
+
+  const createLeaf = (): WorkspaceLeaf => {
+    let viewType = "empty";
+    const leaf: WorkspaceLeaf = {
+      view: {
+        contentEl: document.createElement("div"),
+        getViewType: () => viewType,
+      },
+      setViewState: async ({ type }) => {
+        viewType = type;
+        leaves.push(leaf);
+      },
+      detach: () => {
+        detachedLeaves.push(leaf);
+      },
+    };
+    return leaf;
+  };
 
   const plugin = new MemexObsidianPlugin();
   plugin.app = {
@@ -65,11 +88,14 @@ export function createTestPlugin(data: unknown = {}) {
       offref: (ref) => {
         workspaceEvents.delete(ref);
       },
-      onLayoutReady: () => undefined,
-      getLeavesOfType: () => leaves,
-      getRightLeaf: () => null,
+      onLayoutReady: vault.onLayoutReady,
+      getLeavesOfType: (type) =>
+        leaves.filter((leaf) => leaf.view.getViewType() === type),
+      getRightLeaf: createLeaf,
       getLeaf: () => null,
-      revealLeaf: async () => undefined,
+      revealLeaf: async (leaf) => {
+        revealedLeaves.push(leaf);
+      },
     },
     secretStorage: {
       getSecret: (id) => secrets.get(id) ?? null,
@@ -89,6 +115,12 @@ export function createTestPlugin(data: unknown = {}) {
   plugin.saveData = async (next: unknown) => {
     savedData = structuredClone(next);
   };
+  plugin.addRibbonIcon = (_icon, title, callback) => {
+    ribbon.set(title, callback);
+  };
+  plugin.addCommand = ({ id }) => {
+    commands.push(id);
+  };
   plugin.registerView = (_type, factory) => {
     createView = factory as NonNullable<typeof createView>;
   };
@@ -99,20 +131,12 @@ export function createTestPlugin(data: unknown = {}) {
     vault,
     workspaceEvents,
     detachedLeaves,
+    leaves,
+    revealedLeaves,
+    ribbon,
+    commands,
     savedImport: () => (savedData as MemexObsidianSettings).pullImport,
-    addLeaf: () => {
-      const leaf: WorkspaceLeaf = {
-        view: {
-          contentEl: document.createElement("div"),
-          getViewType: () => "memex-sidebar",
-        },
-        setViewState: async () => undefined,
-        detach: () => {
-          detachedLeaves.push(leaf);
-        },
-      };
-      leaves.push(leaf);
-    },
+    createLeaf,
     createPane: () => {
       if (createView == null) throw new Error("The plugin has no view.");
       const pane = createView({} as WorkspaceLeaf);

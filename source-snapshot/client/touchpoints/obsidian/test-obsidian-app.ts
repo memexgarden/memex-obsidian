@@ -120,6 +120,7 @@ function stubDomGlobals(): void {
   };
   if (page.happyDOM) page.happyDOM.settings.disableIframePageLoading = true;
   for (const name of [
+    "DOMParser",
     "HTMLElement",
     "HTMLIFrameElement",
     "HTMLDivElement",

@@ -7,7 +7,7 @@ import {
 } from "obsidian";
 import { onTestFinished } from "vitest";
 
-type HeldOperation = "create" | "read";
+type HeldOperation = "create" | "createFolder" | "read";
 
 /**
  * The vault of the Obsidian host, in memory. It is the outside system below
@@ -16,6 +16,8 @@ type HeldOperation = "create" | "read";
 export function createTestVault() {
   const entries = new Map<string, TAbstractFile>();
   const contents = new Map<string, string>();
+  const waitingForLayout: Array<() => void> = [];
+  let isListed = true;
   const listeners = new Map<
     EventRef,
     (file: TAbstractFile, old: string) => void
@@ -46,7 +48,8 @@ export function createTestVault() {
 
   const vault = {
     adapter: { getResourcePath: (path: string) => path },
-    getAbstractFileByPath: (path) => entries.get(path) ?? null,
+    getAbstractFileByPath: (path) =>
+      isListed ? (entries.get(path) ?? null) : null,
     getAllLoadedFiles: () => [...entries.values()],
     getMarkdownFiles: () =>
       [...entries.values()].filter(
@@ -54,6 +57,8 @@ export function createTestVault() {
           entry instanceof TFile && entry.path.endsWith(".md"),
       ),
     createFolder: async (path) => {
+      await waitForHold("createFolder", path);
+      if (entries.has(path)) throw new Error("Folder already exists.");
       add(new TFolder(), path);
     },
     create: async (path, text) => {
@@ -82,6 +87,18 @@ export function createTestVault() {
   return {
     vault,
     listenerCount: () => listeners.size,
+    /** Obsidian starts again: it lists the files only after its layout. */
+    restart: () => {
+      isListed = false;
+    },
+    finishLayout: () => {
+      isListed = true;
+      for (const callback of waitingForLayout.splice(0)) callback();
+    },
+    onLayoutReady: (callback: () => void) => {
+      if (isListed) callback();
+      else waitingForLayout.push(callback);
+    },
     notes: (folder: string) =>
       [...contents].filter(([path]) => path.startsWith(`${folder}/`)),
     /** Holds the next operation on a file of the folder. */

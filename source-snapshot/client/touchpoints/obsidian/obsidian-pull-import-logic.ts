@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Semaphore } from "effect";
 import { buildSharedReadPath } from "@app/common/features/core/utils/content/shared-link-url";
 import { renderMarkdownTemplate } from "@/features/obsidian/utils/render-markdown-template";
 import type { TAbstractFile, TFile } from "obsidian";
@@ -91,6 +91,8 @@ export class ObsidianPullImportLogic {
     settings: PullImportSettings,
   ) => Effect.Effect<void, unknown>;
   private readonly now: () => Date;
+  // An import can start while the plugin still writes the first templates.
+  private readonly templateSetup = Semaphore.makeUnsafe(1);
   private isRunning = false;
   private pollingIntervalId: number | null = null;
 
@@ -305,7 +307,7 @@ export class ObsidianPullImportLogic {
           );
         }
       }),
-    );
+    ).pipe(this.templateSetup.withPermit);
   }
 
   private updateSettingsEffect(
