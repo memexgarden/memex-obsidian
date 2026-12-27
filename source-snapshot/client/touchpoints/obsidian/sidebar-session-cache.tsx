@@ -23,34 +23,48 @@ export interface ObsidianSidebarSessionCacheOptions {
 }
 
 export class ObsidianSidebarSessionCache {
+  private releaseSession: (() => void) | null = null;
+  private releaseAttachment: (() => void) | null = null;
   private overlayHost: HTMLDivElement | null = null;
   private surfaceRoot: HTMLDivElement | null = null;
   private shadowRoot: ShadowRoot | null = null;
   private root: Root | null = null;
   private activeContainer: HTMLElement | null = null;
-  private unobserveContainerResize: (() => void) | null = null;
-  private windowListenersBound = false;
-  private rafId: number | null = null;
   private sendHostMessage: ((message: MemexSidebarHostMessage) => void) | null =
     null;
   private pendingHostMessages: MemexSidebarHostMessage[] = [];
 
   constructor(private readonly options: ObsidianSidebarSessionCacheOptions) {}
 
+  get hasPage(): boolean {
+    return this.overlayHost != null;
+  }
+
   attach(containerEl: HTMLElement): void {
     this.ensureSession();
+    this.releaseAttachment?.();
     this.activeContainer = containerEl;
-    this.observeContainer(containerEl);
-    this.bindWindowListeners();
+    const unobserveResize = observeResize(containerEl, () => {
+      this.updateOverlayPosition();
+    });
+    window.addEventListener("resize", this.handleViewportChange);
+    window.addEventListener("scroll", this.handleViewportChange, true);
     this.updateOverlayPosition();
-    this.scheduleOverlayPositionUpdate();
+    const rafId = window.requestAnimationFrame(() => {
+      this.updateOverlayPosition();
+    });
+    this.releaseAttachment = () => {
+      this.releaseAttachment = null;
+      unobserveResize();
+      window.removeEventListener("resize", this.handleViewportChange);
+      window.removeEventListener("scroll", this.handleViewportChange, true);
+      window.cancelAnimationFrame(rafId);
+    };
   }
 
   park(): void {
     this.activeContainer = null;
-    this.disconnectResizeObserver();
-    this.unbindWindowListeners();
-    this.cancelOverlayPositionUpdate();
+    this.releaseAttachment?.();
 
     if (this.overlayHost == null) {
       return;
@@ -73,19 +87,7 @@ export class ObsidianSidebarSessionCache {
 
   dispose(): void {
     this.park();
-
-    this.root?.unmount();
-    this.root = null;
-
-    this.surfaceRoot?.remove();
-    this.surfaceRoot = null;
-
-    this.overlayHost?.remove();
-    this.overlayHost = null;
-    this.shadowRoot = null;
-
-    this.sendHostMessage = null;
-    this.pendingHostMessages = [];
+    this.releaseSession?.();
   }
 
   private ensureSession(): void {
@@ -123,13 +125,33 @@ export class ObsidianSidebarSessionCache {
     this.shadowRoot = shadowRoot;
 
     const root = createRoot(surfaceRoot);
+    this.root = root;
+    this.releaseSession = () => {
+      this.releaseSession = null;
+      root.unmount();
+      if (this.root === root) {
+        this.root = null;
+      }
+      surfaceRoot.remove();
+      if (this.surfaceRoot === surfaceRoot) {
+        this.surfaceRoot = null;
+      }
+      overlayHost.remove();
+      if (this.overlayHost === overlayHost) {
+        this.overlayHost = null;
+      }
+      if (this.shadowRoot === shadowRoot) {
+        this.shadowRoot = null;
+      }
+      this.sendHostMessage = null;
+      this.pendingHostMessages = [];
+    };
+
     root.render(
       <OverlayEnvironmentProvider anchor={surfaceRoot}>
         {this.renderSurface()}
       </OverlayEnvironmentProvider>,
     );
-
-    this.root = root;
   }
 
   private renderSurface(): ReactNode {
@@ -173,56 +195,9 @@ export class ObsidianSidebarSessionCache {
     );
   }
 
-  private observeContainer(containerEl: HTMLElement): void {
-    this.disconnectResizeObserver();
-    this.unobserveContainerResize = observeResize(containerEl, () => {
-      this.updateOverlayPosition();
-    });
-  }
-
-  private disconnectResizeObserver(): void {
-    this.unobserveContainerResize?.();
-    this.unobserveContainerResize = null;
-  }
-
-  private bindWindowListeners(): void {
-    if (this.windowListenersBound) {
-      return;
-    }
-
-    window.addEventListener("resize", this.handleViewportChange);
-    window.addEventListener("scroll", this.handleViewportChange, true);
-    this.windowListenersBound = true;
-  }
-
-  private unbindWindowListeners(): void {
-    if (!this.windowListenersBound) {
-      return;
-    }
-
-    window.removeEventListener("resize", this.handleViewportChange);
-    window.removeEventListener("scroll", this.handleViewportChange, true);
-    this.windowListenersBound = false;
-  }
-
   private handleViewportChange = (): void => {
     this.updateOverlayPosition();
   };
-
-  private scheduleOverlayPositionUpdate(): void {
-    this.cancelOverlayPositionUpdate();
-    this.rafId = window.requestAnimationFrame(() => {
-      this.rafId = null;
-      this.updateOverlayPosition();
-    });
-  }
-
-  private cancelOverlayPositionUpdate(): void {
-    if (this.rafId != null) {
-      window.cancelAnimationFrame(this.rafId);
-      this.rafId = null;
-    }
-  }
 
   private updateOverlayPosition(): void {
     const overlayHost = this.overlayHost;
