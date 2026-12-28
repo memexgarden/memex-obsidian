@@ -177,6 +177,24 @@ describe("MemexObsidianPlugin Effect resource ownership", () => {
     await vi.waitFor(() => expect(revealedLeaves).toHaveLength(1));
   });
 
+  it("tells the person when the new path of a renamed import folder cannot be saved", async () => {
+    const { plugin, vault, savedImport } = await setupManualImport();
+    await plugin.runPullImportNow();
+    expect(vault.notes("Inbox")).toHaveLength(2);
+    Notice.shown.length = 0;
+    vault.vault.adapter.write = async () => {
+      throw new Error("No space left on device");
+    };
+    vault.renameFolder("Inbox", "Renamed");
+
+    await vi.waitFor(() =>
+      expect(Notice.shown).toEqual([
+        "Memex could not save its settings. After a restart, the old settings may apply.",
+      ]),
+    );
+    expect(savedImport().rules[0]?.targetFolderPath).toBe("Inbox");
+  });
+
   it("shows the open Memex pane again when the ribbon icon is clicked", async () => {
     const { plugin, ribbon, leaves, revealedLeaves } = await setupPlugin();
     await plugin.onload();

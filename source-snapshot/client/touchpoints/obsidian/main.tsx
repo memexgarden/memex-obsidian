@@ -20,6 +20,7 @@ import {
   MEMEX_RIBBON_ICON_ID,
   registerMemexRibbonIcon,
 } from "./memex-ribbon-icon";
+import { saveObsidianSettings } from "./save-obsidian-settings";
 import { showNotice } from "./show-notice";
 import { MemexObsidianSettingTab } from "./pull-import-settings-tab";
 import { ResultCardRenderChild } from "./result-card-render-child";
@@ -432,14 +433,12 @@ export default class MemexObsidianPlugin extends Plugin {
     return runObsidianEffect(this.loadSettingsEffect());
   }
 
-  private saveSettingsEffect(): Effect.Effect<void, unknown> {
-    // Rule W: accepted settings writes finish after pane close.
-    return Effect.uninterruptible(
-      Effect.tryPromise({
-        try: () => this.settingsStorage.save(this.settings),
-        catch: (error) => error,
-      }),
-    );
+  private saveSettingsEffect(): Effect.Effect<void> {
+    return saveObsidianSettings({
+      storage: this.settingsStorage,
+      settings: this.settings,
+      errorHandling: this.errorHandling,
+    });
   }
 
   saveSettings(): Promise<void> {

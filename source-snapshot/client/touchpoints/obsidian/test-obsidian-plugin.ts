@@ -112,8 +112,10 @@ export function createTestPlugin(
     version: "1.0.0",
   };
   plugin.loadData = async () => savedData;
-  plugin.saveData = async (next: unknown) => {
-    savedData = structuredClone(next);
+  vault.vault.adapter.write = async (path, text) => {
+    if (path === ".obsidian/plugins/memex/data.json") {
+      savedData = JSON.parse(text);
+    }
   };
   plugin.addRibbonIcon = (_icon, title, callback) => {
     ribbon.set(title, callback);
