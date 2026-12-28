@@ -19,8 +19,9 @@ export async function setupObsidianTestApp(
 ) {
   const app = await setupSharedReadApp(options);
   stubDomGlobals();
-  // React finishes an unmount in a later task, which still needs the page.
-  onTestFinished(() => new Promise((resolve) => setTimeout(resolve)));
+  // React finishes an unmount in a setImmediate task, which still needs the
+  // page. On a slow computer a timer can fire before that task.
+  onTestFinished(() => new Promise((resolve) => setImmediate(resolve)));
   const { globalLogic, services, storage } = app;
   const readSession = vi.fn(services.auth.refreshIdToken);
   services.auth.refreshIdToken = readSession;
