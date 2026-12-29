@@ -20,7 +20,7 @@ import {
   containsContentIdMarker,
   ensureHiddenContentIdMarker,
   getHiddenAnnotationIdMarker,
-  getImportFilePath,
+  getImportFilePaths,
 } from "./pull-import-markdown";
 import {
   formatTimestampText,
@@ -409,6 +409,7 @@ export class ObsidianPullImportLogic {
           const result = yield* this.writeImportFileEffect({
             item,
             rule,
+            rules,
             ...prepared,
           });
           if (result === "imported") {
@@ -454,6 +455,7 @@ export class ObsidianPullImportLogic {
   private writeImportFileEffect(params: {
     item: ObsidianPullImportRpcItem;
     rule: PullImportRuleSettings;
+    rules: PullImportRuleSettings[];
     rendered: string;
     parentFile: TFile | null;
   }): Effect.Effect<"imported" | "skipped", unknown> {
@@ -470,9 +472,11 @@ export class ObsidianPullImportLogic {
       yield* tryPromise(() =>
         this.vaultStorage.ensureFolder(params.rule.targetFolderPath),
       );
-      const filePath = getImportFilePath(params);
+      const { filePath, knownFilePaths } = getImportFilePaths(params);
 
-      if (this.vaultStorage.getFile(filePath) != null) {
+      if (
+        knownFilePaths.some((path) => this.vaultStorage.getFile(path) != null)
+      ) {
         return "skipped";
       }
 

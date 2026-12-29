@@ -15,13 +15,21 @@ import {
   ObsidianResourceScope,
   runObsidianEffect,
 } from "./obsidian-resource-scope";
-import { openMemexPane, toggleMemexPane } from "./memex-pane";
+import {
+  openMemexPane,
+  openNotesInMemexPane,
+  toggleMemexPane,
+} from "./memex-pane";
 import {
   MEMEX_RIBBON_ICON_ID,
   registerMemexRibbonIcon,
 } from "./memex-ribbon-icon";
+import {
+  ACCOUNT_UNREACHABLE_NOTICE,
+  reconnectAccount,
+} from "./reconnect-account";
 import { saveObsidianSettings } from "./save-obsidian-settings";
-import { showNotice } from "./show-notice";
+import { showFailure, showNotice } from "./show-notice";
 import { MemexObsidianSettingTab } from "./pull-import-settings-tab";
 import { ResultCardRenderChild } from "./result-card-render-child";
 import { ObsidianSidebarSessionCache } from "./sidebar-session-cache";
@@ -80,10 +88,9 @@ export default class MemexObsidianPlugin extends Plugin {
         try {
           await this.runtime.externalUrls.openInHost(url);
         } catch (error) {
-          showNotice("Could not open external URL.");
-          this.errorHandling.captureError(error, {
+          showFailure(this.errorHandling, error, {
+            message: "Could not open external URL.",
             context: "Open external URL in Obsidian",
-            errorClass: "red",
           });
         }
       },
@@ -114,11 +121,10 @@ export default class MemexObsidianPlugin extends Plugin {
       await this.pluginScope.runScoped(scope, this.loadPluginEffect(scope));
     } catch (error) {
       if (this.pluginScope.current() === scope) await this.pluginScope.close();
-      this.errorHandling.captureError(error, {
+      showFailure(this.errorHandling, error, {
+        message: "Memex could not start.",
         context: "Start the Obsidian plugin",
-        errorClass: "red",
       });
-      showNotice("Memex could not start.");
       throw error;
     }
   }
@@ -140,6 +146,9 @@ export default class MemexObsidianPlugin extends Plugin {
         }),
       );
       yield* authSessionLogic.syncCurrentSessionEffect();
+      if (authSessionLogic.isAccountUnreachable) {
+        showNotice(ACCOUNT_UNREACHABLE_NOTICE);
+      }
       const pullImportLogic = createObsidianPullImportLogic({
         app: this.app,
         getSettings: () => this.settings.pullImport,
@@ -201,6 +210,14 @@ export default class MemexObsidianPlugin extends Plugin {
         name: "Login with Memex",
         callback: () => {
           void this.startLoginFlow();
+        },
+      });
+
+      this.addCommand({
+        id: "memex-reconnect",
+        name: "Reconnect Memex",
+        callback: () => {
+          void reconnectAccount(this.getAuthSessionLogic(), this.errorHandling);
         },
       });
 
@@ -313,10 +330,9 @@ export default class MemexObsidianPlugin extends Plugin {
       yield* pullImportLogic.initializeEffect().pipe(
         Effect.catch((error) =>
           Effect.sync(() => {
-            showNotice("Could not prepare the Memex import templates.");
-            this.errorHandling.captureError(error, {
+            showFailure(this.errorHandling, error, {
+              message: "Could not prepare the Memex import templates.",
               context: "Prepare the Obsidian import templates",
-              errorClass: "red",
             });
           }),
         ),
@@ -355,11 +371,12 @@ export default class MemexObsidianPlugin extends Plugin {
         return null;
       }
 
-      const session = yield* Effect.tryPromise({
-        try: () => this.getAuthService().getSession(),
-        catch: (error) => error,
-      });
-      if (session == null) {
+      const account = yield* this.getAuthSessionLogic().checkAccountEffect();
+      if (account === "unreachable") {
+        if (!params.silent) showNotice(ACCOUNT_UNREACHABLE_NOTICE);
+        return null;
+      }
+      if (account === "signed-out") {
         return yield* Effect.fail(new ObsidianPullImportAuthRequiredError());
       }
 
@@ -537,16 +554,7 @@ export default class MemexObsidianPlugin extends Plugin {
     contentEntityId: string;
     title: string;
   }): Promise<void> {
-    await openMemexPane(this.app.workspace);
-    const sidebarView = this.app.workspace.getLeavesOfType(
-      MEMEX_OBSIDIAN_VIEW_TYPE,
-    )[0]?.view;
-
-    if (!(sidebarView instanceof MemexSidebarView)) {
-      return;
-    }
-
-    sidebarView.openSearchNotes(params);
+    await openNotesInMemexPane(this.app.workspace, params, this.errorHandling);
   }
 
   async startLoginFlow(): Promise<void> {
@@ -609,10 +617,9 @@ export default class MemexObsidianPlugin extends Plugin {
         showNotice("Could not open external URL.");
       }
     } catch (error) {
-      showNotice("Could not open external URL.");
-      this.errorHandling.captureError(error, {
+      showFailure(this.errorHandling, error, {
+        message: "Could not open external URL.",
         context: "Open external URL in Obsidian",
-        errorClass: "red",
       });
     }
   }

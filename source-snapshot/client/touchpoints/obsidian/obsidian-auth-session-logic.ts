@@ -1,8 +1,11 @@
 import { Effect } from "effect";
 import { runBoundaryEffect } from "@app/common/features/core/utils/boundary-effect";
 import type { AuthSessionPayload } from "@app/common/features/auth/services/types";
+import { isMissingSession } from "@/features/auth/utils/memex-auth-response";
 import type { ObsidianAuthServiceInterface } from "@/features/obsidian/services/obsidian-auth-service";
 import type { ObsidianAuthSessionStorageInterface } from "./storage/obsidian-auth-session-storage";
+
+export type ObsidianAccountStatus = "signed-in" | "signed-out" | "unreachable";
 
 interface ObsidianAuthSessionPersistenceOptions {
   storage: ObsidianAuthSessionStorageInterface;
@@ -14,6 +17,8 @@ export class ObsidianAuthSessionLogic {
   private readonly onWarning?: (message: string, error?: unknown) => void;
   private readonly authService: ObsidianAuthServiceInterface;
   private readonly storage: ObsidianAuthSessionStorageInterface;
+  /** The stored session waits for a server that can answer. */
+  private isRestorePending = false;
 
   constructor(options: ObsidianAuthSessionPersistenceOptions) {
     this.onWarning = options.onWarning;
@@ -21,6 +26,7 @@ export class ObsidianAuthSessionLogic {
     this.authService = options.authService;
   }
 
+  /** Only a clear refusal of the server removes the stored session. */
   restoreSessionEffect(): Effect.Effect<void> {
     return Effect.gen({ self: this }, function* () {
       const { session: storedSession, invalid } = this.storage.load();
@@ -36,22 +42,54 @@ export class ObsidianAuthSessionLogic {
         try: () => this.authService.restoreSession(storedSession),
         catch: (error) => error,
       }).pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            this.isRestorePending = false;
+          }),
+        ),
         Effect.catch((error) =>
           Effect.sync(() => {
             this.warn(
               "Failed to restore persisted Obsidian auth session",
               error,
             );
-            this.clearStoredSession();
+            if (isMissingSession(error)) {
+              this.clearStoredSession();
+            } else {
+              this.isRestorePending = true;
+            }
           }),
         ),
       );
     });
   }
 
+  /** Tries a pending restore again before it reports the account. */
+  checkAccountEffect(): Effect.Effect<ObsidianAccountStatus, unknown> {
+    const readSession = Effect.tryPromise({
+      try: () => this.authService.getSession(),
+      catch: (error) => error,
+    });
+    return Effect.gen({ self: this }, function* () {
+      if ((yield* readSession) != null) return "signed-in";
+      if (!this.isRestorePending) return "signed-out";
+      yield* this.restoreSessionEffect();
+      if (this.isRestorePending) return "unreachable";
+      return (yield* readSession) == null ? "signed-out" : "signed-in";
+    });
+  }
+
+  get isAccountUnreachable(): boolean {
+    return this.isRestorePending;
+  }
+
   startSync(): () => void {
+    let isFirstEvent = true;
     return this.authService.onSessionChanged((session) => {
-      this.persistSession(session);
+      // The first event has no session also when its read failed.
+      const isUncertain = isFirstEvent && session == null;
+      isFirstEvent = false;
+      if (!isUncertain) this.persistSession(session);
     });
   }
 
@@ -62,6 +100,7 @@ export class ObsidianAuthSessionLogic {
     }).pipe(
       Effect.tap((session) =>
         Effect.sync(() => {
+          if (session == null && this.isRestorePending) return;
           this.persistSession(session);
         }),
       ),
@@ -85,6 +124,7 @@ export class ObsidianAuthSessionLogic {
         return;
       }
 
+      this.isRestorePending = false;
       this.storage.save(session);
     } catch (error) {
       this.warn("Failed to persist Obsidian auth session", error);
@@ -92,6 +132,7 @@ export class ObsidianAuthSessionLogic {
   }
 
   private clearStoredSession(): void {
+    this.isRestorePending = false;
     try {
       this.storage.clear();
     } catch (error) {

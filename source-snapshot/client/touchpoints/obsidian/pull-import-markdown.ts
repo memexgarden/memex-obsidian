@@ -8,21 +8,79 @@ import type { ObsidianPullImportRpcItem } from "./pull-import-response";
 import { normalizePath } from "./pull-import-values";
 
 const ANNOTATIONS_SECTION_HEADING = "## Annotations";
+/** Linux and Android count the bytes of a file name, not its characters. */
+const MAX_FILE_NAME_BYTES = 255;
 
-export function getImportFilePath(params: {
-  item: Pick<
-    ObsidianPullImportRpcItem,
-    "content_id" | "content_type" | "metadata" | "rule_id"
-  >;
+type ImportPathItem = Pick<
+  ObsidianPullImportRpcItem,
+  "content_id" | "content_type" | "metadata"
+>;
+
+function buildImportFilePath(
+  item: ImportPathItem,
+  rule: PullImportRuleSettings,
+  ruleId: string,
+  maxNameBytes = Infinity,
+): string {
+  const title = getImportTitle(item);
+  const safeTitle = sanitizeFileNameSegment(title || item.content_type);
+  const contentId = sanitizeFileNameSegment(item.content_id).slice(0, 8);
+  const nameEnd = ` - ${contentId}-${ruleId}.md`;
+  const shownTitle = cutToBytes(safeTitle, maxNameBytes - countBytes(nameEnd));
+
+  return normalizePath(`${rule.targetFolderPath}/${shownTitle}${nameEnd}`);
+}
+
+function countBytes(value: string): number {
+  return new TextEncoder().encode(value).length;
+}
+
+/** Keeps whole characters, also those of more than one code point. */
+function cutToBytes(value: string, maxBytes: number): string {
+  if (countBytes(value) <= maxBytes) return value;
+  let end = 0;
+  let bytes = 0;
+  for (const { segment } of new Intl.Segmenter().segment(value)) {
+    bytes += countBytes(segment);
+    if (bytes > maxBytes) break;
+    end += segment.length;
+  }
+  return value.slice(0, end).trimEnd();
+}
+
+/**
+ * The path of a new note, and each path that a note of this import can have.
+ * Earlier versions did not cut a long title, and before that they cut the rule
+ * ID. Rules can share such a short path. Its note then belongs to the first one.
+ */
+export function getImportFilePaths(params: {
+  item: ImportPathItem;
   rule: PullImportRuleSettings;
-}): string {
-  const title = getImportTitle(params.item);
-  const safeTitle = sanitizeFileNameSegment(title || params.item.content_type);
-  const contentId = sanitizeFileNameSegment(params.item.content_id).slice(0, 8);
-  const ruleId = sanitizeFileNameSegment(params.item.rule_id).slice(0, 8);
-  const fileName = `${safeTitle} - ${contentId}-${ruleId}.md`;
-
-  return normalizePath(`${params.rule.targetFolderPath}/${fileName}`);
+  rules: PullImportRuleSettings[];
+}): { filePath: string; knownFilePaths: string[] } {
+  const { item, rule, rules } = params;
+  const getOlderPath = (candidate: PullImportRuleSettings) =>
+    buildImportFilePath(
+      item,
+      candidate,
+      sanitizeFileNameSegment(candidate.id).slice(0, 8),
+    );
+  const olderFilePath = getOlderPath(rule);
+  const owner = rules.find(
+    (candidate) =>
+      candidate.contentTypes.includes(item.content_type) &&
+      getOlderPath(candidate) === olderFilePath,
+  );
+  const ruleId = sanitizeFileNameSegment(rule.id);
+  const filePath = buildImportFilePath(item, rule, ruleId, MAX_FILE_NAME_BYTES);
+  return {
+    filePath,
+    knownFilePaths: [
+      filePath,
+      buildImportFilePath(item, rule, ruleId),
+      ...(owner?.id === rule.id ? [olderFilePath] : []),
+    ],
+  };
 }
 
 function getHiddenContentIdMarker(contentId: string): string {

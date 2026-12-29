@@ -27,9 +27,13 @@ export const IMPORT_DATA = {
   },
 };
 
-/** Saves two indexed pages in the library of the signed-in account. */
-export async function seedImportPages(app: ObsidianTestApp): Promise<void> {
-  for (const title of ["As We May Think", "Zettelkasten"]) {
+/** Saves indexed pages in the library of the signed-in account. Gives their IDs. */
+export async function seedImportPages(
+  app: ObsidianTestApp,
+  titles = ["As We May Think", "Zettelkasten"],
+): Promise<string[]> {
+  const ids: string[] = [];
+  for (const title of titles) {
     const url = `https://en.wikipedia.org/wiki/${title.replaceAll(" ", "_")}`;
     const { rows } = await app.sql.query<{ id: string }>(
       `insert into public.content_entities(user_id,type,metadata,lifecycle_status,updated_at)
@@ -40,7 +44,9 @@ export async function seedImportPages(app: ObsidianTestApp): Promise<void> {
       "insert into public.user_content_entities(user_id,content_id) values ($1,$2)",
       [app.first.user.id, rows[0].id],
     );
+    ids.push(rows[0].id);
   }
+  return ids;
 }
 
 /** The plugin with a stand-in for the Obsidian app and its data file. */
@@ -54,6 +60,7 @@ export function createTestPlugin(
   const revealedLeaves: WorkspaceLeaf[] = [];
   const ribbon = new Map<string, () => void>();
   const commands: string[] = [];
+  const commandCallbacks = new Map<string, () => void>();
   const secrets = new Map<string, string>();
   let savedData = data;
   let createView: ((leaf: WorkspaceLeaf) => MemexSidebarView) | null = null;
@@ -120,8 +127,9 @@ export function createTestPlugin(
   plugin.addRibbonIcon = (_icon, title, callback) => {
     ribbon.set(title, callback);
   };
-  plugin.addCommand = ({ id }) => {
+  plugin.addCommand = ({ id, callback }) => {
     commands.push(id);
+    commandCallbacks.set(id, callback);
   };
   plugin.registerView = (_type, factory) => {
     createView = factory as NonNullable<typeof createView>;
@@ -137,6 +145,9 @@ export function createTestPlugin(
     revealedLeaves,
     ribbon,
     commands,
+    runCommand: (id: string) => commandCallbacks.get(id)?.(),
+    /** The values that the plugin keeps in Obsidian's secret storage. */
+    secrets,
     savedImport: () => (savedData as MemexObsidianSettings).pullImport,
     createLeaf,
     createPane: () => {
