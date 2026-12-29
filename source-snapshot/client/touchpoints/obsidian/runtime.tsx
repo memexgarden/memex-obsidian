@@ -279,10 +279,6 @@ export class ObsidianRuntime {
               ),
             catch: (error) => error,
           });
-          yield* Effect.tryPromise({
-            try: () => context.bgModules.auth.confirmAuth(),
-            catch: (error) => error,
-          });
         }),
       );
     });
